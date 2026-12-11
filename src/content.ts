@@ -31,7 +31,8 @@ const EXTENSION_SHORTCUT_HELP_SHORTCUTS = [
     keys: ["Shift", SCREENSHOT_TWEET_KEY.toUpperCase()],
   },
 ] as const;
-const TWEET_SELECTOR = 'article[data-testid="tweet"]';
+const LEGACY_TWEET_SELECTOR = 'article[data-testid="tweet"]';
+const TWEET_SELECTOR = `:is(${LEGACY_TWEET_SELECTOR}, [role="article"][data-navigation-stop])`;
 const CLICKABLE_SELECTOR = [
   "a",
   "button",
@@ -66,12 +67,13 @@ const PROMOTED_TWEET_LABEL_EXCLUSION_SELECTOR = [
   '[data-testid="card.wrapper"]',
 ].join(",");
 const PROMOTED_TWEET_LABEL_RE =
-  /^(ad|boosted|promoted|sponsored|promoted by\b.*)$/i;
-const VIDEO_PLAYER_SELECTOR = '[data-testid="videoPlayer"]';
+  /^(ad|sponsored|(?:boosted|promoted)(?: by\b.*)?)$/i;
+const VIDEO_PLAYER_SELECTOR =
+  '[data-testid="videoPlayer"], [role="group"][aria-label="Video"]';
 const PROMOTED_VIDEO_AD_CUE_SELECTOR =
   'span, div, button, [role="button"], [aria-label]';
 const PROMOTED_VIDEO_AD_RE = /\bvideo will play after ad\b/i;
-const PROMOTED_VIDEO_AD_SKIP_RE = /^skip(?: ad)?$/i;
+const PROMOTED_VIDEO_AD_SKIP_RE = /^skip(?: ad(?: in \d+ seconds?)?)?$/i;
 const PROMOTED_TWEET_LABEL_MAX_TOP_OFFSET = 96;
 const PROMOTED_TWEET_LABEL_MAX_USER_NAME_TOP_DELTA = 32;
 const PROMOTED_TWEET_COLLAPSED_STATE = "collapsed";
@@ -96,6 +98,16 @@ function startPromotedTweetCollapser(): void {
     childList: true,
     subtree: true,
     characterData: true,
+    attributeFilter: [
+      "aria-haspopup",
+      "aria-label",
+      "aria-labelledby",
+      "data-href",
+      "data-navigation-stop",
+      "data-testid",
+      "id",
+      "role",
+    ],
   });
 }
 
@@ -216,8 +228,9 @@ function ensurePromotedTweetSummary(tweet: HTMLElement): void {
     tweet.prepend(summary);
   }
 
-  if (button) {
-    button.textContent = collapsed ? "Show" : "Hide";
+  const buttonText = collapsed ? "Show" : "Hide";
+  if (button && button.textContent !== buttonText) {
+    button.textContent = buttonText;
     button.setAttribute("aria-expanded", String(!collapsed));
     button.setAttribute(
       "aria-label",
@@ -274,6 +287,11 @@ function handlePromotedTweetSummaryClick(event: MouseEvent): void {
 }
 
 function getPromotedTweetSignature(tweet: Element): string {
+  const postPath = tweet.getAttribute("data-href");
+  if (postPath) {
+    return postPath;
+  }
+
   const text = [
     tweet.querySelector('[data-testid="User-Name"]')?.textContent,
     tweet.querySelector('[data-testid="tweetText"]')?.textContent,
@@ -304,13 +322,34 @@ function isPromotedTweetSummaryNode(node: ChildNode): boolean {
 }
 
 function isPromotedTweet(tweet: Element): boolean {
-  const candidates = Array.from(
-    tweet.querySelectorAll<HTMLElement>(PROMOTED_TWEET_LABEL_SELECTOR),
-  );
+  const hasLabel = tweet.matches(LEGACY_TWEET_SELECTOR)
+    ? Array.from(
+        tweet.querySelectorAll<HTMLElement>(PROMOTED_TWEET_LABEL_SELECTOR),
+      ).some((element) => isPromotedTweetLabel(element, tweet))
+    : hasTimelinePromotionLabel(tweet);
 
-  return (
-    candidates.some((element) => isPromotedTweetLabel(element, tweet)) ||
-    hasPromotedVideoAd(tweet)
+  return hasLabel || hasPromotedVideoAd(tweet);
+}
+
+function hasTimelinePromotionLabel(tweet: Element): boolean {
+  // Organic posts reference a nonexistent promoted label. Resolve the post's
+  // own reference so an embedded post's badge cannot collapse its parent.
+  const adId = tweet
+    .getAttribute("aria-labelledby")
+    ?.split(/\s+/)
+    .find((id) => id.endsWith("-promoted"));
+  const ad = adId ? document.getElementById(adId) : null;
+  if (ad && tweet.contains(ad) && isVisible(ad)) {
+    return true;
+  }
+
+  const disclosures = tweet.querySelectorAll<HTMLElement>(
+    ':scope > article > button[aria-haspopup="dialog"]',
+  );
+  return Array.from(disclosures).some(
+    (button) =>
+      PROMOTED_TWEET_LABEL_RE.test(getAccessibleLabel(button)) &&
+      isVisible(button),
   );
 }
 
@@ -338,6 +377,16 @@ function hasPromotedVideoAd(tweet: Element): boolean {
   return videoPlayers.some((videoPlayer) => {
     if (!isVisible(videoPlayer)) {
       return false;
+    }
+
+    // During playback X moves the pre-roll notice above the player frame.
+    const notice = videoPlayer.parentElement?.previousElementSibling;
+    if (
+      notice?.closest('[id$="-attachments"]') &&
+      PROMOTED_VIDEO_AD_RE.test(normalizeText(notice.textContent)) &&
+      isVisible(notice)
+    ) {
+      return true;
     }
 
     return Array.from(
