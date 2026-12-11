@@ -32,7 +32,9 @@ const EXTENSION_SHORTCUT_HELP_SHORTCUTS = [
   },
 ] as const;
 const LEGACY_TWEET_SELECTOR = 'article[data-testid="tweet"]';
-const TWEET_SELECTOR = `:is(${LEGACY_TWEET_SELECTOR}, [role="article"][data-navigation-stop])`;
+const NAVIGABLE_TWEET_SELECTOR = `:is(${LEGACY_TWEET_SELECTOR}, [role="article"][data-navigation-stop])`;
+// Product carousels have a plain list-row wrapper around their article.
+const PROMOTION_CANDIDATE_SELECTOR = `${NAVIGABLE_TWEET_SELECTOR}, li[data-index] > div:has(> article:not(${NAVIGABLE_TWEET_SELECTOR}))`;
 const CLICKABLE_SELECTOR = [
   "a",
   "button",
@@ -56,6 +58,7 @@ const EXTENSION_SHORTCUT_HELP_HOST_SECTION_TITLE = "Media";
 const EXTENSION_SHORTCUT_HELP_SECTION_TITLE = "xkey";
 const EXTENSION_SHORTCUT_HELP_MARKER = "data-x-keyboard-extras-shortcut";
 const PROMOTED_TWEET_STATE_ATTRIBUTE = "data-x-keyboard-extras-promoted-tweet";
+const TWEET_SELECTOR = `:is(${NAVIGABLE_TWEET_SELECTOR}, [${PROMOTED_TWEET_STATE_ATTRIBUTE}])`;
 const PROMOTED_TWEET_SIGNATURE_ATTRIBUTE =
   "data-x-keyboard-extras-promoted-tweet-signature";
 const PROMOTED_TWEET_SUMMARY_ATTRIBUTE =
@@ -68,6 +71,8 @@ const PROMOTED_TWEET_LABEL_EXCLUSION_SELECTOR = [
 ].join(",");
 const PROMOTED_TWEET_LABEL_RE =
   /^(ad|sponsored|(?:boosted|promoted)(?: by\b.*)?)$/i;
+const TIMELINE_DISCLOSURE_BOUNDARY_SELECTOR =
+  'article, [role="article"], [id$="-text"], [id$="-attachments"], [data-slot="embedded-tweet-frame"]';
 const VIDEO_PLAYER_SELECTOR =
   '[data-testid="videoPlayer"], [role="group"][aria-label="Video"]';
 const PROMOTED_VIDEO_AD_CUE_SELECTOR =
@@ -103,10 +108,13 @@ function startPromotedTweetCollapser(): void {
       "aria-label",
       "aria-labelledby",
       "data-href",
+      "data-index",
       "data-navigation-stop",
       "data-testid",
+      "href",
       "id",
       "role",
+      "title",
     ],
   });
 }
@@ -125,8 +133,15 @@ function schedulePromotedTweetCollapsing(): void {
 function collapsePromotedTweets(): void {
   ensurePromotedTweetCollapseStyle();
 
-  for (const tweet of document.querySelectorAll<HTMLElement>(TWEET_SELECTOR)) {
-    updatePromotedTweetCollapse(tweet);
+  const candidates = document.querySelectorAll<HTMLElement>(
+    `${PROMOTION_CANDIDATE_SELECTOR}, [${PROMOTED_TWEET_STATE_ATTRIBUTE}]`,
+  );
+  for (const tweet of candidates) {
+    if (tweet.matches(PROMOTION_CANDIDATE_SELECTOR)) {
+      updatePromotedTweetCollapse(tweet);
+    } else {
+      resetPromotedTweetCollapse(tweet);
+    }
   }
 }
 
@@ -343,13 +358,20 @@ function hasTimelinePromotionLabel(tweet: Element): boolean {
     return true;
   }
 
-  const disclosures = tweet.querySelectorAll<HTMLElement>(
-    ':scope > article > button[aria-haspopup="dialog"]',
+  const article = tweet.querySelector(":scope > article");
+  if (!article) return false;
+
+  // Boost disclosures open a dialog. Carousel ads link to the advertiser
+  // immediately before the post menu.
+  const disclosures = article.querySelectorAll<HTMLElement>(
+    '[aria-haspopup="dialog"], a[href]:has(+ [aria-haspopup="menu"])',
   );
   return Array.from(disclosures).some(
-    (button) =>
-      PROMOTED_TWEET_LABEL_RE.test(getAccessibleLabel(button)) &&
-      isVisible(button),
+    (control) =>
+      control.closest(TIMELINE_DISCLOSURE_BOUNDARY_SELECTOR) === article &&
+      (PROMOTED_TWEET_LABEL_RE.test(getAccessibleLabel(control)) ||
+        PROMOTED_TWEET_LABEL_RE.test(normalizeText(control.textContent))) &&
+      isVisible(control),
   );
 }
 

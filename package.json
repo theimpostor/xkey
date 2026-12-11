@@ -1,6 +1,6 @@
 {
   "name": "xkey",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "scripts": {
     "all": "bun run --parallel build check cpd knip typecheck",
@@ -13,10 +13,10 @@
     "typecheck": "bun check --no-script"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.4",
-    "@types/bun": "^1.4.4",
-    "chrome-types": "^0.1.461",
-    "jscpd": "^5.4.2",
-    "knip": "^6.44.1"
+    "@biomejs/biome": "^2.6.10",
+    "@types/bun": "^1.4.5",
+    "chrome-types": "^0.1.469",
+    "jscpd": "^5.4.3",
+    "knip": "^6.55.0"
   }
 }
