@@ -71,6 +71,11 @@ const PROMOTED_TWEET_LABEL_EXCLUSION_SELECTOR = [
 ].join(",");
 const PROMOTED_TWEET_LABEL_RE =
   /^(ad|sponsored|(?:boosted|promoted)(?: by\b.*)?)$/i;
+const TIMELINE_DISCLOSURE_SELECTOR = [
+  '[aria-haspopup="dialog"]',
+  ':scope > span:has([data-icon="icon-rocket"])',
+  'a[href]:has(+ [aria-haspopup="menu"])',
+].join(",");
 const TIMELINE_DISCLOSURE_BOUNDARY_SELECTOR =
   'article, [role="article"], [id$="-text"], [id$="-attachments"], [data-slot="embedded-tweet-frame"]';
 const VIDEO_PLAYER_SELECTOR =
@@ -108,6 +113,7 @@ function startPromotedTweetCollapser(): void {
       "aria-label",
       "aria-labelledby",
       "data-href",
+      "data-icon",
       "data-index",
       "data-navigation-stop",
       "data-testid",
@@ -361,17 +367,17 @@ function hasTimelinePromotionLabel(tweet: Element): boolean {
   const article = tweet.querySelector(":scope > article");
   if (!article) return false;
 
-  // Boost disclosures open a dialog. Carousel ads link to the advertiser
-  // immediately before the post menu.
+  // Boosts use a dialog or a static rocket badge above the author.
+  // Carousel ads link to the advertiser immediately before the post menu.
   const disclosures = article.querySelectorAll<HTMLElement>(
-    '[aria-haspopup="dialog"], a[href]:has(+ [aria-haspopup="menu"])',
+    TIMELINE_DISCLOSURE_SELECTOR,
   );
   return Array.from(disclosures).some(
-    (control) =>
-      control.closest(TIMELINE_DISCLOSURE_BOUNDARY_SELECTOR) === article &&
-      (PROMOTED_TWEET_LABEL_RE.test(getAccessibleLabel(control)) ||
-        PROMOTED_TWEET_LABEL_RE.test(normalizeText(control.textContent))) &&
-      isVisible(control),
+    (label) =>
+      label.closest(TIMELINE_DISCLOSURE_BOUNDARY_SELECTOR) === article &&
+      (PROMOTED_TWEET_LABEL_RE.test(getAccessibleLabel(label)) ||
+        PROMOTED_TWEET_LABEL_RE.test(normalizeText(label.textContent))) &&
+      isVisible(label),
   );
 }
 
